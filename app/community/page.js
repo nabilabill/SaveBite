@@ -56,7 +56,9 @@ export default function HalamanCommunity() {
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newText, setNewText] = useState("");
-  const [newImageUrl, setNewImageUrl] = useState("");
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState("");
+  const [imageError, setImageError] = useState("");
   const [activePostId, setActivePostId] = useState(null);
   const [commentText, setCommentText] = useState("");
 
@@ -81,11 +83,45 @@ export default function HalamanCommunity() {
     );
   }
 
+  function handleFileChange(e) {
+    const file = e.target.files?.[0];
+    setImageError("");
+
+    if (!file) {
+      setImageFile(null);
+      setImagePreview("");
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      setImageError("File harus berupa gambar (JPG, PNG, atau WebP).");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError("Ukuran gambar maksimal 5 MB.");
+      return;
+    }
+
+    setImageFile(file);
+    const objectUrl = URL.createObjectURL(file);
+    setImagePreview(objectUrl);
+  }
+
+  function resetCreateModal() {
+    setNewText("");
+    setImageFile(null);
+    setImagePreview("");
+    setImageError("");
+    setIsCreateOpen(false);
+  }
+
   function handleCreatePost(e) {
     e.preventDefault();
     const trimmed = newText.trim();
     if (!trimmed) return;
 
+    // Nanti saat Supabase Storage siap, imageFile diunggah ke bucket lalu publicUrl disimpan ke kolom image
     const newPost = {
       id: Date.now(),
       author: "Mulki",
@@ -94,16 +130,14 @@ export default function HalamanCommunity() {
       time: "Baru saja",
       following: true,
       text: trimmed,
-      image: newImageUrl.trim(),
+      image: imagePreview,
       likes: 0,
       liked: false,
       comments: [],
     };
 
     setPosts((prev) => [newPost, ...prev]);
-    setNewText("");
-    setNewImageUrl("");
-    setIsCreateOpen(false);
+    resetCreateModal();
   }
 
   function handleAddComment(e) {
@@ -258,14 +292,14 @@ export default function HalamanCommunity() {
       {/* Modal Buat Postingan (+) */}
       {isCreateOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-gray-900">
                 Buat Postingan Baru
               </h2>
               <button
                 type="button"
-                onClick={() => setIsCreateOpen(false)}
+                onClick={resetCreateModal}
                 className="rounded-lg px-2 py-1 text-sm text-gray-500 hover:bg-gray-100"
               >
                 Tutup
@@ -289,21 +323,43 @@ export default function HalamanCommunity() {
 
               <div>
                 <label className="block text-xs font-medium text-gray-700">
-                  Link gambar (opsional — upload file Supabase Storage menyusul)
+                  Upload foto (opsional, maks. 5 MB)
                 </label>
                 <input
-                  type="url"
-                  value={newImageUrl}
-                  onChange={(e) => setNewImageUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-emerald-600 focus:outline-none"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="mt-1 block w-full cursor-pointer rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-700 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-emerald-700"
                 />
+                {imageError ? (
+                  <p className="mt-1 text-xs text-rose-600">{imageError}</p>
+                ) : null}
               </div>
+
+              {imagePreview ? (
+                <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
+                  <img
+                    src={imagePreview}
+                    alt="Preview gambar"
+                    className="max-h-56 w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageFile(null);
+                      setImagePreview("");
+                    }}
+                    className="absolute right-2 top-2 rounded-lg bg-black/70 px-2.5 py-1 text-xs font-medium text-white hover:bg-black"
+                  >
+                    Hapus foto
+                  </button>
+                </div>
+              ) : null}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsCreateOpen(false)}
+                  onClick={resetCreateModal}
                   className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
                 >
                   Batal
