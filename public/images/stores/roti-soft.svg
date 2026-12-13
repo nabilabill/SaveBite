@@ -1,0 +1,30 @@
+<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Roti Soft">
+  <defs>
+    <linearGradient id="bgRoti" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDF4E7" />
+      <stop offset="100%" stop-color="#F1DFC4" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bgRoti)" />
+  <!-- Wooden tray -->
+  <rect x="48" y="65" width="304" height="176" rx="26" fill="#C8935A" />
+  <rect x="60" y="77" width="280" height="152" rx="18" fill="#E3B57E" />
+  <!-- Soft milk bread buns -->
+  <ellipse cx="135" cy="132" rx="46" ry="34" fill="#E89D48" />
+  <ellipse cx="135" cy="126" rx="40" ry="26" fill="#F5BA6B" />
+  <ellipse cx="220" cy="132" rx="46" ry="34" fill="#E49741" />
+  <ellipse cx="220" cy="126" rx="40" ry="26" fill="#F3B363" />
+  <ellipse cx="290" cy="140" rx="38" ry="32" fill="#8B4E2B" />
+  <ellipse cx="290" cy="134" rx="32" ry="24" fill="#A6613A" />
+  <!-- Bottom row buns -->
+  <ellipse cx="165" cy="186" rx="48" ry="32" fill="#E89D48" />
+  <ellipse cx="165" cy="180" rx="42" ry="24" fill="#F7BE73" />
+  <ellipse cx="255" cy="186" rx="48" ry="32" fill="#E2923B" />
+  <ellipse cx="255" cy="180" rx="42" ry="24" fill="#F2B160" />
+  <!-- Highlights & sesame -->
+  <ellipse cx="122" cy="118" rx="14" ry="6" fill="#FCE0A6" opacity="0.6" />
+  <ellipse cx="208" cy="118" rx="14" ry="6" fill="#FCE0A6" opacity="0.6" />
+  <circle cx="165" cy="172" r="2.5" fill="#FFF8E1" />
+  <circle cx="174" cy="176" r="2.5" fill="#FFF8E1" />
+  <circle cx="156" cy="177" r="2.5" fill="#FFF8E1" />
+</svg>

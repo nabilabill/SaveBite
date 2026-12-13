@@ -2,9 +2,11 @@
 
 @theme inline {
   --color-brand: #2E7D32;
-  --color-brand-dark: #1B5E20;
+  --color-brand-dark: #1B4332;
+  --color-brand-deep: #143622;
   --color-brand-light: #A5D6A7;
   --color-mint: #DDEFD9;
+  --color-impact: #86EFAC;
   --color-cream: #F8F5EE;
   --color-ink: #1A1A1A;
   --color-muted: #5B665B;
@@ -13,4 +15,6 @@
   --font-heading: var(--font-poppins), system-ui, sans-serif;
 }
 
-h1, h2, h3 { font-family: var(--font-heading); }
+h1, h2, h3 {
+  font-family: var(--font-heading);
+}
