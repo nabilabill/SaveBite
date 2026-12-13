@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -132,6 +132,22 @@ function OrderTrackingContent() {
 
   const [qrFailed, setQrFailed] = useState(false);
 
+  // Sinkronkan data pesanan terbaru dari Supabase via API Route
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/orders/${encodeURIComponent(orderId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.order) return;
+        localStorage.setItem(`order_${orderId}`, JSON.stringify(json.order));
+        window.dispatchEvent(new Event(ORDER_EVENT));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
   const order = parseOrder(rawOrder, orderId);
   const matchedStore = stores.find(
     (s) =>
@@ -167,6 +183,12 @@ function OrderTrackingContent() {
     }
 
     window.dispatchEvent(new Event(ORDER_EVENT));
+
+    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextStatus }),
+    }).catch(() => {});
   };
 
   const handleNextStatus = () => {

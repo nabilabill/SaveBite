@@ -4,7 +4,7 @@ import { Suspense, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const HIDDEN_PREFIXES = ['/welcome', '/onboarding', '/login', '/checkout'];
+const HIDDEN_PREFIXES = ['/welcome', '/onboarding', '/checkout'];
 
 function subscribeOrderId(callback) {
   if (typeof window === 'undefined') return () => {};
@@ -23,6 +23,25 @@ function getLastOrderIdSnapshot() {
 
 function getServerOrderIdSnapshot() {
   return 'SB-98231';
+}
+
+function subscribeUser(callback) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener('savebite-user-change', callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener('savebite-user-change', callback);
+  };
+}
+
+function getHasUserSnapshot() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(localStorage.getItem('savebite_user'));
+}
+
+function getServerHasUserSnapshot() {
+  return false;
 }
 
 function HomeIcon({ active }) {
@@ -94,12 +113,35 @@ function OrderIcon({ active }) {
   );
 }
 
+function AccountIcon({ active }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill={active ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={active ? 1.8 : 2}
+      className="h-5 w-5"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+      />
+    </svg>
+  );
+}
+
 function BottomNavInner() {
   const pathname = usePathname() || '/';
   const lastOrderId = useSyncExternalStore(
     subscribeOrderId,
     getLastOrderIdSnapshot,
     getServerOrderIdSnapshot
+  );
+  const isLoggedIn = useSyncExternalStore(
+    subscribeUser,
+    getHasUserSnapshot,
+    getServerHasUserSnapshot
   );
 
   if (HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
@@ -131,6 +173,12 @@ function BottomNavInner() {
       active: pathname.startsWith('/orders'),
       Icon: OrderIcon,
     },
+    {
+      href: '/login',
+      label: isLoggedIn ? 'Akun' : 'Masuk',
+      active: pathname.startsWith('/login'),
+      Icon: AccountIcon,
+    },
   ];
 
   return (
@@ -138,7 +186,7 @@ function BottomNavInner() {
       aria-label="Navigasi utama"
       className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-line bg-white/95 px-2 py-2 backdrop-blur-xs"
     >
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-5 gap-1">
         {navItems.map(({ href, label, active, Icon }) => (
           <Link
             key={label}

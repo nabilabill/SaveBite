@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/Card';
 import Badge from '@/components/Badge';
 import SaveBiteLogo from '@/components/SaveBiteLogo';
-import { categories, stores } from '@/data/stores';
+import { categories, stores as fallbackStores } from '@/data/stores';
 
 const rupiah = (n) => `Rp${n.toLocaleString('id-ID')}`;
 
@@ -38,13 +38,12 @@ function getServerUserSnapshot() {
   return null;
 }
 
-function parseUserName(raw) {
-  if (!raw) return 'Nabila';
+function parseUser(raw) {
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    return parsed?.name || 'Nabila';
+    return JSON.parse(raw);
   } catch {
-    return 'Nabila';
+    return null;
   }
 }
 
@@ -55,11 +54,29 @@ export default function Home() {
     getUserSnapshot,
     getServerUserSnapshot
   );
-  const userName = parseUserName(rawUser);
+  const activeUser = parseUser(rawUser);
+  const userName = activeUser?.name || '';
 
+  const [storeList, setStoreList] = useState(fallbackStores);
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [favorites, setFavorites] = useState([1, 4]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/stores')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !Array.isArray(json?.stores) || json.stores.length === 0) {
+          return;
+        }
+        setStoreList(json.stores);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const toggleFavorite = (e, id) => {
     e.preventDefault();
@@ -77,8 +94,8 @@ export default function Home() {
 
   const filteredStores =
     selectedCategory === 'Semua'
-      ? stores
-      : stores.filter((s) => s.category === selectedCategory);
+      ? storeList
+      : storeList.filter((s) => s.category === selectedCategory);
 
   const nearbyBags = filteredStores.slice(0, 4);
   const popularStores = [...filteredStores]
@@ -87,32 +104,44 @@ export default function Home() {
 
   return (
     <main className="px-5 pt-5">
-      {/* Header Profil & Notifikasi ala Preview Figma */}
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      {/* Header Profil & Tombol Masuk ala Preview Figma */}
+      <header className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/login"
             aria-label="Akun pengguna"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-dark text-sm font-bold text-white shadow-xs"
           >
-            {userName.charAt(0).toUpperCase()}
+            {userName ? userName.charAt(0).toUpperCase() : 'S'}
           </Link>
-          <div>
-            <h1 className="text-lg font-bold leading-tight text-brand-dark">
-              Hai, {userName} 👋
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold leading-tight text-brand-dark">
+              {userName ? `Hai, ${userName} 👋` : 'Hai, Selamat Datang 👋'}
             </h1>
-            <p className="text-xs text-muted">
+            <p className="truncate text-xs text-muted">
               Mau selamatkan makanan apa hari ini?
             </p>
           </div>
         </div>
-        <Link
-          href="/welcome"
-          aria-label="Tentang SaveBite"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-white shadow-xs hover:bg-mint/50"
-        >
-          <SaveBiteLogo className="h-6 w-6" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/login"
+            className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+              activeUser
+                ? 'border border-line bg-white text-brand-dark hover:bg-mint/50'
+                : 'bg-brand-dark text-white shadow-xs hover:bg-brand'
+            }`}
+          >
+            {activeUser ? 'Akun' : 'Masuk'}
+          </Link>
+          <Link
+            href="/welcome?replay=1"
+            aria-label="Tentang SaveBite"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white shadow-xs hover:bg-mint/50"
+          >
+            <SaveBiteLogo className="h-5 w-5" />
+          </Link>
+        </div>
       </header>
 
       {/* Hero Promo Banner (Tema Deep Forest Green PPT Slide 1) */}

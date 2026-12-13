@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Card from '@/components/Card';
 import Button from '@/components/Button';
@@ -96,13 +96,12 @@ function getServerUserSnapshot() {
   return null;
 }
 
-function getActiveAuthorName(raw) {
-  if (!raw) return 'Mulki';
+function parseActiveUser(raw) {
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    return parsed?.name || 'Mulki';
+    return JSON.parse(raw);
   } catch {
-    return 'Mulki';
+    return null;
   }
 }
 
@@ -112,7 +111,8 @@ export default function HalamanCommunity() {
     getUserSnapshot,
     getServerUserSnapshot
   );
-  const currentAuthor = getActiveAuthorName(rawUser);
+  const activeUser = parseActiveUser(rawUser);
+  const currentAuthor = activeUser?.name || 'Mulki';
 
   const [activeTab, setActiveTab] = useState('untuk-kamu');
   const [posts, setPosts] = useState(INITIAL_POSTS);
@@ -124,6 +124,22 @@ export default function HalamanCommunity() {
   const [activePostId, setActivePostId] = useState(null);
   const [commentText, setCommentText] = useState('');
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/community')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !Array.isArray(json?.posts) || json.posts.length === 0) {
+          return;
+        }
+        setPosts(json.posts);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const visiblePosts =
     activeTab === 'mengikuti'
       ? posts.filter((post) => post.following)
@@ -132,10 +148,12 @@ export default function HalamanCommunity() {
   const selectedPost = posts.find((post) => post.id === activePostId) || null;
 
   function handleToggleLike(postId) {
+    const target = posts.find((p) => p.id === postId);
+    const nextLiked = target ? !target.liked : true;
+
     setPosts((prev) =>
       prev.map((post) => {
         if (post.id !== postId) return post;
-        const nextLiked = !post.liked;
         return {
           ...post,
           liked: nextLiked,
@@ -143,6 +161,12 @@ export default function HalamanCommunity() {
         };
       })
     );
+
+    fetch(`/api/community/${postId}/like`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ liked: nextLiked }),
+    }).catch(() => {});
   }
 
   function handleToggleFollow(postId) {
@@ -172,8 +196,13 @@ export default function HalamanCommunity() {
       return;
     }
 
-    const objectUrl = URL.createObjectURL(file);
-    setImagePreview(objectUrl);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImagePreview(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   }
 
   function resetCreateModal() {
@@ -184,7 +213,7 @@ export default function HalamanCommunity() {
     setIsCreateOpen(false);
   }
 
-  function handleCreatePost(e) {
+  async function handleCreatePost(e) {
     e.preventDefault();
     const trimmed = newText.trim();
     if (!trimmed) return;
@@ -196,10 +225,12 @@ export default function HalamanCommunity() {
       .slice(0, 2)
       .toUpperCase();
 
-    const newPost = {
-      id: Date.now(),
+    const handle = `@${currentAuthor.toLowerCase().replace(/\s+/g, '.')}`;
+    const optimisticId = Date.now();
+    const optimisticPost = {
+      id: optimisticId,
       author: currentAuthor,
-      handle: `@${currentAuthor.toLowerCase().replace(/\s+/g, '.')}`,
+      handle,
       avatar: initials || 'SB',
       time: 'Baru saja',
       following: true,
@@ -211,18 +242,49 @@ export default function HalamanCommunity() {
       comments: [],
     };
 
-    setPosts((prev) => [newPost, ...prev]);
+    setPosts((prev) => [optimisticPost, ...prev]);
     resetCreateModal();
+
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (activeUser?.accessToken) {
+        headers.Authorization = `Bearer ${activeUser.accessToken}`;
+      }
+      const res = await fetch('/api/community', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          author: currentAuthor,
+          handle,
+          avatar: initials || 'SB',
+          title: optimisticPost.title,
+          text: trimmed,
+          image: optimisticPost.image,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.post) {
+          setPosts((prev) =>
+            prev.map((item) => (item.id === optimisticId ? json.post : item))
+          );
+        }
+      }
+    } catch {
+      // Tetap tampilkan postingan lokal bila offline
+    }
   }
 
-  function handleAddComment(e) {
+  async function handleAddComment(e) {
     e.preventDefault();
     if (!selectedPost) return;
     const trimmed = commentText.trim();
     if (!trimmed) return;
 
+    const targetPostId = selectedPost.id;
+    const optimisticCommentId = Date.now();
     const nextComment = {
-      id: Date.now(),
+      id: optimisticCommentId,
       author: currentAuthor,
       time: 'Baru saja',
       text: trimmed,
@@ -230,12 +292,46 @@ export default function HalamanCommunity() {
 
     setPosts((prev) =>
       prev.map((post) =>
-        post.id === selectedPost.id
+        post.id === targetPostId
           ? { ...post, comments: [...post.comments, nextComment] }
           : post
       )
     );
     setCommentText('');
+
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (activeUser?.accessToken) {
+        headers.Authorization = `Bearer ${activeUser.accessToken}`;
+      }
+      const res = await fetch(`/api/community/${targetPostId}/comments`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          author: currentAuthor,
+          text: trimmed,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.comment) {
+          setPosts((prev) =>
+            prev.map((post) =>
+              post.id === targetPostId
+                ? {
+                    ...post,
+                    comments: post.comments.map((c) =>
+                      c.id === optimisticCommentId ? json.comment : c
+                    ),
+                  }
+                : post
+            )
+          );
+        }
+      }
+    } catch {
+      // Tetap tampilkan komentar lokal bila offline
+    }
   }
 
   return (

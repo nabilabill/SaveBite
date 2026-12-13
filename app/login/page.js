@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Card from '@/components/Card';
 import Button from '@/components/Button';
 import SaveBiteLogo from '@/components/SaveBiteLogo';
+import {
+  getSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from '@/lib/supabase/client';
 
 const USER_STORAGE_KEY = 'savebite_user';
 const USER_EVENT = 'savebite-user-change';
@@ -48,6 +52,7 @@ function LoginContent() {
   const redirectTarget =
     redirectParam && redirectParam.startsWith('/') ? redirectParam : '/';
 
+  const supabaseEnabled = isSupabaseConfigured();
   const rawUser = useSyncExternalStore(
     subscribeUser,
     getUserSnapshot,
@@ -57,21 +62,29 @@ function LoginContent() {
 
   const [isRegister, setIsRegister] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     password: '',
   });
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
     localStorage.removeItem(USER_STORAGE_KEY);
     window.dispatchEvent(new Event(USER_EVENT));
+    setInfoMessage('Kamu telah keluar dari akun.');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInfoMessage('');
 
     const trimmedEmail = formData.email.trim();
     const trimmedName = formData.name.trim();
@@ -96,29 +109,106 @@ function LoginContent() {
       return;
     }
 
-    // Simulasi autentikasi (siap dihubungkan ke Supabase Auth)
-    const fallbackName = trimmedEmail.split('@')[0] || 'Pengguna';
-    const userSession = {
-      name: isRegister ? trimmedName : fallbackName,
-      email: trimmedEmail,
-      loggedInAt: new Date().toISOString(),
-    };
+    setIsLoading(true);
+    const supabase = getSupabaseBrowserClient();
 
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userSession));
-    window.dispatchEvent(new Event(USER_EVENT));
-    router.replace(redirectTarget);
+    try {
+      if (supabase) {
+        if (isRegister) {
+          const { data, error: signUpError } = await supabase.auth.signUp({
+            email: trimmedEmail,
+            password: formData.password,
+            options: {
+              data: {
+                full_name: trimmedName,
+              },
+            },
+          });
+
+          if (signUpError) {
+            setError(signUpError.message);
+            return;
+          }
+
+          if (!data.session) {
+            setInfoMessage(
+              'Pendaftaran berhasil! Cek email untuk konfirmasi akun, atau matikan "Confirm email" di Supabase Auth agar bisa langsung masuk.'
+            );
+            setIsRegister(false);
+            return;
+          }
+
+          const userSession = {
+            id: data.user?.id || null,
+            name:
+              data.user?.user_metadata?.full_name ||
+              trimmedName ||
+              trimmedEmail.split('@')[0],
+            email: data.user?.email || trimmedEmail,
+            accessToken: data.session.access_token,
+            loggedInAt: new Date().toISOString(),
+          };
+          localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userSession));
+          window.dispatchEvent(new Event(USER_EVENT));
+          router.replace(redirectTarget);
+          return;
+        }
+
+        const { data, error: signInError } =
+          await supabase.auth.signInWithPassword({
+            email: trimmedEmail,
+            password: formData.password,
+          });
+
+        if (signInError) {
+          setError(signInError.message);
+          return;
+        }
+
+        const userSession = {
+          id: data.user?.id || null,
+          name:
+            data.user?.user_metadata?.full_name ||
+            trimmedEmail.split('@')[0] ||
+            'Pengguna',
+          email: data.user?.email || trimmedEmail,
+          accessToken: data.session?.access_token || '',
+          loggedInAt: new Date().toISOString(),
+        };
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userSession));
+        window.dispatchEvent(new Event(USER_EVENT));
+        router.replace(redirectTarget);
+        return;
+      }
+
+      // Fallback Mode Demo Lokal bila .env.local belum dikonfigurasi
+      const fallbackName = trimmedEmail.split('@')[0] || 'Pengguna';
+      const userSession = {
+        name: isRegister ? trimmedName : fallbackName,
+        email: trimmedEmail,
+        loggedInAt: new Date().toISOString(),
+      };
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userSession));
+      window.dispatchEvent(new Event(USER_EVENT));
+      router.replace(redirectTarget);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <main className="flex min-h-[calc(100vh-5rem)] flex-col justify-center px-5 py-8">
       <Card className="p-6 shadow-xs">
         {/* Header Logo sesuai PPT halaman 1 */}
-        <div className="mb-6 text-center">
+        <div className="mb-5 text-center">
           <div className="mb-3 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-dark p-2 shadow-xs">
             <SaveBiteLogo className="h-12 w-12" />
           </div>
           <h1 className="text-2xl font-bold text-brand-dark">SaveBite</h1>
           <p className="mt-1 text-xs text-muted">Save Food, Save Earth</p>
+          <span className="mt-2 inline-block rounded-full bg-mint px-2.5 py-0.5 text-[10px] font-semibold text-brand-dark">
+            {supabaseEnabled ? 'Terhubung ke Supabase Auth' : 'Mode Demo Lokal'}
+          </span>
         </div>
 
         {/* Info sesi aktif jika pengguna sudah login */}
@@ -142,7 +232,7 @@ function LoginContent() {
                 onClick={handleLogout}
                 className="py-2 text-xs"
               >
-                Ganti Akun
+                Keluar / Ganti Akun
               </Button>
             </div>
           </div>
@@ -155,6 +245,7 @@ function LoginContent() {
             onClick={() => {
               setIsRegister(false);
               setError('');
+              setInfoMessage('');
             }}
             className={`rounded-lg py-2 text-sm font-semibold transition ${
               !isRegister
@@ -169,6 +260,7 @@ function LoginContent() {
             onClick={() => {
               setIsRegister(true);
               setError('');
+              setInfoMessage('');
             }}
             className={`rounded-lg py-2 text-sm font-semibold transition ${
               isRegister
@@ -186,6 +278,15 @@ function LoginContent() {
             className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700"
           >
             {error}
+          </div>
+        )}
+
+        {infoMessage && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-brand-light bg-mint/60 p-3 text-xs text-brand-dark"
+          >
+            {infoMessage}
           </div>
         )}
 
@@ -258,8 +359,16 @@ function LoginContent() {
             </div>
           </div>
 
-          <Button type="submit" className="mt-2 w-full rounded-xl py-3">
-            {isRegister ? 'Daftar Sekarang' : 'Masuk ke SaveBite'}
+          <Button
+            type="submit"
+            disabled={isLoading}
+            className="mt-2 w-full rounded-xl py-3 disabled:opacity-60"
+          >
+            {isLoading
+              ? 'Memproses...'
+              : isRegister
+                ? 'Daftar Sekarang'
+                : 'Masuk ke SaveBite'}
           </Button>
         </form>
 

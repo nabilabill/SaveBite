@@ -1,13 +1,13 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import Card from '@/components/Card';
 import Badge from '@/components/Badge';
 import SearchBar from '@/components/SearchBar';
-import { stores } from '@/data/stores';
+import { stores as fallbackStores } from '@/data/stores';
 
 const rupiah = (n) => `Rp${n.toLocaleString('id-ID')}`;
 
@@ -60,13 +60,30 @@ function ExploreContent() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
 
+  const [storeList, setStoreList] = useState(fallbackStores);
   const [q, setQ] = useState(initialQuery);
   const [kategori, setKategori] = useState(kategoriList[0]);
   const [jarak, setJarak] = useState(jarakList[0]);
   const [harga, setHarga] = useState(hargaList[0]);
   const [rating, setRating] = useState(ratingList[0]);
 
-  const hasil = stores.filter(
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/stores')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !Array.isArray(json?.stores) || json.stores.length === 0) {
+          return;
+        }
+        setStoreList(json.stores);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasil = storeList.filter(
     (s) =>
       (s.name.toLowerCase().includes(q.toLowerCase()) ||
         s.category.toLowerCase().includes(q.toLowerCase())) &&
