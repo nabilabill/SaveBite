@@ -162,7 +162,7 @@ function CheckoutContent() {
     `/checkout?bag=${orderItem.bagId}`
   )}`;
 
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     setIsProcessing(true);
     const orderId = generateOrderId();
 
@@ -196,26 +196,45 @@ function CheckoutContent() {
       }),
     };
 
-    localStorage.setItem(`order_${orderId}`, JSON.stringify(orderData));
+    let savedOrder = orderData;
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (activeUser?.accessToken) {
+        headers.Authorization = `Bearer ${activeUser.accessToken}`;
+      }
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(orderData),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.order) {
+          savedOrder = { ...orderData, ...json.order };
+        }
+      }
+    } catch {
+      // Tetap lanjutkan simpan di localStorage jika offline
+    }
+
+    localStorage.setItem(`order_${orderId}`, JSON.stringify(savedOrder));
     localStorage.setItem('savebite_last_order_id', orderId);
 
     try {
       const existingRaw = localStorage.getItem('savebite_orders');
       const existingList = existingRaw ? JSON.parse(existingRaw) : [];
       const nextList = Array.isArray(existingList)
-        ? [orderData, ...existingList.filter((item) => item.id !== orderId)].slice(
+        ? [savedOrder, ...existingList.filter((item) => item.id !== orderId)].slice(
             0,
             20
           )
-        : [orderData];
+        : [savedOrder];
       localStorage.setItem('savebite_orders', JSON.stringify(nextList));
     } catch {
       // Abaikan jika format riwayat lama korup
     }
 
-    setTimeout(() => {
-      router.push(`/orders/${orderId}`);
-    }, 350);
+    router.push(`/orders/${orderId}`);
   };
 
   return (
