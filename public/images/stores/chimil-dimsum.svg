@@ -1,0 +1,32 @@
+<svg viewBox="0 0 400 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chimil Dimsum">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6EAD7" />
+      <stop offset="100%" stop-color="#E7D3B3" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)" />
+  <!-- Bamboo steamer outer & inner -->
+  <circle cx="200" cy="158" r="108" fill="#B88449" />
+  <circle cx="200" cy="158" r="95" fill="#D5A66B" />
+  <circle cx="200" cy="158" r="84" fill="#F8F3E8" />
+  <!-- Steamer rim highlight -->
+  <circle cx="200" cy="158" r="95" fill="none" stroke="#9C6A34" stroke-width="4" />
+  <!-- Dimsum 1 (top left) -->
+  <ellipse cx="165" cy="128" rx="30" ry="24" fill="#FCE6B8" stroke="#E0B670" stroke-width="2" />
+  <path d="M148 122 Q165 110 182 122" fill="none" stroke="#D9A85B" stroke-width="2" />
+  <circle cx="165" cy="119" r="5" fill="#E86A33" />
+  <!-- Dimsum 2 (top right) -->
+  <ellipse cx="233" cy="130" rx="30" ry="24" fill="#FDF0D0" stroke="#E0B670" stroke-width="2" />
+  <path d="M216 124 Q233 112 250 124" fill="none" stroke="#D9A85B" stroke-width="2" />
+  <circle cx="233" cy="121" r="5" fill="#E86A33" />
+  <!-- Dimsum 3 (bottom center) -->
+  <ellipse cx="198" cy="186" rx="31" ry="25" fill="#FCE6B8" stroke="#E0B670" stroke-width="2" />
+  <path d="M180 180 Q198 168 216 180" fill="none" stroke="#D9A85B" stroke-width="2" />
+  <circle cx="198" cy="177" r="5" fill="#2E7D32" />
+  <!-- Chili oil bowl accent -->
+  <circle cx="318" cy="222" r="30" fill="#FFFFFF" stroke="#D9DDD6" stroke-width="2" />
+  <circle cx="318" cy="222" r="21" fill="#C63D2F" />
+  <circle cx="313" cy="217" r="3" fill="#F5A623" />
+  <circle cx="323" cy="226" r="2.5" fill="#F5A623" />
+</svg>

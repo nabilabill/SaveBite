@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useState, useSyncExternalStore } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import Card from '@/components/Card';
+import Badge from '@/components/Badge';
+import Button from '@/components/Button';
+import { stores } from '@/data/stores';
+
+const ORDER_EVENT = 'savebite-order-change';
 
 const STATUS_STEPS = [
   { key: 'confirmed', label: 'Confirmed', desc: 'Pesanan dikonfirmasi toko' },
@@ -9,187 +17,390 @@ const STATUS_STEPS = [
   { key: 'picked_up', label: 'Picked Up', desc: 'Pesanan telah diambil' },
 ];
 
-export default function OrderTrackingPage() {
-  const params = useParams();
-  const router = useRouter();
-  const orderId = params?.id || 'SB-98231';
+const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
-  const [order, setOrder] = useState(null);
-  const [currentStatus, setCurrentStatus] = useState('confirmed');
+function createFallbackOrder(orderId) {
+  return {
+    id: orderId,
+    storeId: '1',
+    storeName: 'Artisan Bakery Co.',
+    location: 'Kebayoran Baru, Jakarta Selatan',
+    bagName: 'Surprise Bag Roti',
+    quantity: 1,
+    totalPay: 25000,
+    savedMoney: 50000,
+    totalCo2: '0.8',
+    pickupWindow: '17.00 - 20.00',
+    paymentMethod: 'QRIS',
+    status: 'confirmed',
+    createdAt: '12 Mar 2026, 19:45',
+  };
+}
 
-  useEffect(() => {
-    const saved = localStorage.getItem(`order_${orderId}`);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      setOrder(parsed);
-      setCurrentStatus(parsed.status || 'confirmed');
-    } else {
-      // Fallback default sesuai preview desain Figma jika dibuka langsung via URL
-      setOrder({
-        id: orderId,
-        storeName: 'Artisan Bakery Co.',
-        location: 'Kebayoran Baru, Jakarta Selatan',
-        bagName: 'Surprise Bag: Pastry',
-        quantity: 1,
-        totalPay: 25000,
-        totalCo2: '0.8',
-        pickupWindow: '17.00 - 20.00 WIB',
-        createdAt: '12 Mar 2026, 19:45',
-      });
+function subscribeOrder(callback) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(ORDER_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(ORDER_EVENT, callback);
+  };
+}
+
+function getServerOrderSnapshot() {
+  return '__SSR__';
+}
+
+function parseOrder(raw, orderId) {
+  if (!raw || raw === '__SSR__') return createFallbackOrder(orderId);
+  try {
+    return { ...createFallbackOrder(orderId), ...JSON.parse(raw) };
+  } catch {
+    return createFallbackOrder(orderId);
+  }
+}
+
+function FallbackQrSvg({ value }) {
+  const size = 21;
+  const cells = [];
+
+  const isFinder = (r, c, top, left) => {
+    const dr = r - top;
+    const dc = c - left;
+    if (dr < 0 || dr > 6 || dc < 0 || dc > 6) return null;
+    if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true;
+    if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true;
+    return false;
+  };
+
+  let seed = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    seed = (seed * 31 + value.charCodeAt(i)) >>> 0;
+  }
+
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      const f1 = isFinder(r, c, 0, 0);
+      const f2 = isFinder(r, c, 0, size - 7);
+      const f3 = isFinder(r, c, size - 7, 0);
+      const finder = f1 ?? f2 ?? f3;
+      const filled =
+        finder !== null
+          ? finder
+          : ((seed ^ (r * 37 + c * 17 + r * c)) % 3) === 0;
+      if (filled) {
+        cells.push(
+          <rect
+            key={`${r}-${c}`}
+            x={c}
+            y={r}
+            width={1}
+            height={1}
+            fill="#1A1A1A"
+          />
+        );
+      }
     }
-  }, [orderId]);
+  }
 
-  if (!order) return null;
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      className="mx-auto h-40 w-40"
+      role="img"
+      aria-label={`Kode QR ${value}`}
+    >
+      <rect width={size} height={size} fill="#FFFFFF" />
+      {cells}
+    </svg>
+  );
+}
 
-  const activeIndex = STATUS_STEPS.findIndex((s) => s.key === currentStatus);
+function OrderTrackingContent() {
+  const params = useParams();
+  const rawParamId = Array.isArray(params?.id) ? params.id[0] : params?.id;
+  const orderId = rawParamId || 'SB-98231';
+
+  const rawOrder = useSyncExternalStore(
+    subscribeOrder,
+    () =>
+      typeof window === 'undefined'
+        ? '__SSR__'
+        : localStorage.getItem(`order_${orderId}`),
+    getServerOrderSnapshot
+  );
+
+  const [qrFailed, setQrFailed] = useState(false);
+
+  const order = parseOrder(rawOrder, orderId);
+  const matchedStore = stores.find(
+    (s) =>
+      String(s.id) === String(order.storeId) ||
+      s.name.toLowerCase() === String(order.storeName).toLowerCase()
+  );
+  const storeImage =
+    order.image || matchedStore?.image || '/images/stores/artisan-bakery.jpg';
+  const currentStatus = order.status || 'confirmed';
+  const activeIndex = Math.max(
+    0,
+    STATUS_STEPS.findIndex((s) => s.key === currentStatus)
+  );
+  const qrPayload = `SAVEBITE-${order.id}`;
+
+  const persistStatus = (nextStatus) => {
+    const updatedOrder = { ...order, status: nextStatus };
+    localStorage.setItem(`order_${orderId}`, JSON.stringify(updatedOrder));
+
+    try {
+      const listRaw = localStorage.getItem('savebite_orders');
+      if (listRaw) {
+        const list = JSON.parse(listRaw);
+        if (Array.isArray(list)) {
+          const nextList = list.map((item) =>
+            item.id === orderId ? updatedOrder : item
+          );
+          localStorage.setItem('savebite_orders', JSON.stringify(nextList));
+        }
+      }
+    } catch {
+      // Abaikan jika riwayat sebelumnya tidak valid
+    }
+
+    window.dispatchEvent(new Event(ORDER_EVENT));
+  };
 
   const handleNextStatus = () => {
     if (activeIndex < STATUS_STEPS.length - 1) {
-      setCurrentStatus(STATUS_STEPS[activeIndex + 1].key);
+      persistStatus(STATUS_STEPS[activeIndex + 1].key);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8F5] pb-10">
-      <div className="max-w-md mx-auto bg-white min-h-screen shadow-sm">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 sticky top-0 bg-white z-10">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => router.push('/')}
-              className="p-2 rounded-full hover:bg-gray-100 text-gray-700"
-            >
-              ←
-            </button>
-            <h1 className="font-bold text-base text-gray-900">Detail Pesanan</h1>
-          </div>
-          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#DCFCE7] text-[#166534]">
-            {currentStatus === 'picked_up' ? 'Selesai' : 'Aktif'}
-          </span>
+    <main className="min-h-screen bg-cream pb-10">
+      {/* Header Sticky */}
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white/95 px-5 py-3.5 backdrop-blur-xs">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            aria-label="Kembali ke Beranda"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink hover:bg-mint/50"
+          >
+            ←
+          </Link>
+          <h1 className="text-base font-bold text-ink">Detail Pesanan</h1>
         </div>
+        <Badge>{currentStatus === 'picked_up' ? 'Selesai' : 'Aktif'}</Badge>
+      </header>
 
-        <div className="p-4 space-y-5">
-          {/* Kartu Info Toko & Nomor Order */}
-          <div className="p-4 rounded-2xl border border-gray-100 shadow-xs bg-white">
-            <div className="flex justify-between items-start">
-              <div>
-                <h2 className="font-bold text-lg text-gray-900">{order.storeName}</h2>
-                <p className="text-xs text-gray-500 mt-0.5">{order.location}</p>
-              </div>
+      {/* Banner foto toko ala preview desain Figma halaman 6 */}
+      <div className="relative h-44 w-full overflow-hidden bg-mint">
+        <Image
+          src={storeImage}
+          alt={order.storeName}
+          fill
+          unoptimized
+          className="object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+        <p className="absolute left-5 top-4 rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-brand-dark shadow-xs">
+          {order.customerName
+            ? `Pesanan ${order.customerName}`
+            : 'Langkah 4 dari 4 • Ambil di Toko'}
+        </p>
+      </div>
+
+      <div className="relative z-10 -mt-10 space-y-4 px-5">
+        {/* Kartu Info Toko & Nomor Order */}
+        <Card className="shadow-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-ink">{order.storeName}</h2>
+              <p className="mt-0.5 text-xs text-muted">{order.location}</p>
             </div>
-            <div className="mt-4 pt-3 border-t border-gray-100 flex justify-between items-center text-xs text-gray-500">
-              <span>📅 {order.createdAt}</span>
-              <span className="font-mono font-bold text-gray-800">#{order.id}</span>
+            <span className="rounded-full bg-mint px-2.5 py-1 text-[11px] font-semibold text-brand-dark">
+              {STATUS_STEPS[activeIndex]?.label || 'Confirmed'}
+            </span>
+          </div>
+          <div className="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">
+            <span>{order.createdAt}</span>
+            <span className="font-mono font-bold text-ink">#{order.id}</span>
+          </div>
+        </Card>
+
+        {/* Kartu Dampak Kamu (Sesuai Desain Figma) */}
+        <section>
+          <h3 className="mb-2.5 text-sm font-bold text-ink">Dampak Kamu</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-impact bg-impact/45 p-4 text-center">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-base">
+                🌿
+              </span>
+              <p className="mt-1.5 text-xl font-extrabold text-brand-dark">
+                {order.totalCo2}kg
+              </p>
+              <p className="mt-0.5 text-xs font-medium text-brand-dark">
+                CO₂ Terselamatkan
+              </p>
+            </div>
+            <div className="rounded-2xl border border-impact bg-impact/45 p-4 text-center">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-base">
+                🍴
+              </span>
+              <p className="mt-1.5 text-xl font-extrabold text-brand-dark">
+                {order.quantity} Porsi
+              </p>
+              <p className="mt-0.5 text-xs font-medium text-brand-dark">
+                Makanan Diselamatkan
+              </p>
             </div>
           </div>
+        </section>
 
-          {/* Kartu Kode QR Pengambilan */}
-          <div className="p-5 rounded-2xl border-2 border-dashed border-[#A7F3D0] bg-[#F0FDF4]/60 text-center">
-            <p className="text-xs font-semibold text-[#1B4332] mb-1">
-              Tunjukkan Kode QR ke Kasir Toko
-            </p>
-            <p className="text-[11px] text-gray-500 mb-4">
-              Jam pengambilan: {order.pickupWindow}
-            </p>
+        {/* Kartu Kode QR Pengambilan */}
+        <Card className="border-2 border-dashed border-brand-light bg-white text-center">
+          <p className="mb-1 text-xs font-semibold text-brand-dark">
+            Tunjukkan Kode QR ke Kasir Toko
+          </p>
+          <p className="mb-4 text-[11px] text-muted">
+            Jam pengambilan: {order.pickupWindow} WIB
+          </p>
 
-            <div className="inline-block p-3 bg-white rounded-2xl shadow-xs border border-gray-100">
-              <img
+          <div className="inline-block rounded-2xl border border-line bg-white p-3 shadow-xs">
+            {qrFailed ? (
+              <FallbackQrSvg value={qrPayload} />
+            ) : (
+              <Image
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
-                  `SAVEBITE-${order.id}`
+                  qrPayload
                 )}`}
                 alt={`QR Code ${order.id}`}
-                className="w-40 h-40 mx-auto"
+                width={160}
+                height={160}
+                unoptimized
+                onError={() => setQrFailed(true)}
+                className="mx-auto h-40 w-40"
               />
-            </div>
-
-            <p className="mt-3 font-mono text-sm font-bold tracking-wider text-gray-800">
-              #{order.id}
-            </p>
+            )}
           </div>
 
-          {/* Order Tracking Stepper (FR-08) */}
-          <div className="p-4 rounded-2xl border border-gray-100">
-            <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold text-sm text-gray-900">Status Pesanan</h3>
-              {activeIndex < STATUS_STEPS.length - 1 && (
-                <button
-                  onClick={handleNextStatus}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium"
-                >
-                  Simulasi Tahap Berikutnya →
-                </button>
-              )}
-            </div>
+          <p className="mt-3 font-mono text-sm font-bold tracking-wider text-ink">
+            #{order.id}
+          </p>
+        </Card>
 
-            <div className="space-y-4">
-              {STATUS_STEPS.map((step, index) => {
-                const isCompleted = index <= activeIndex;
-                return (
-                  <div key={step.key} className="flex items-start gap-3">
-                    <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${
-                        isCompleted
-                          ? 'bg-[#1B4332] text-white'
-                          : 'bg-gray-200 text-gray-500'
+        {/* Order Tracking Stepper (FR-08) */}
+        <Card>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-ink">Status Pesanan</h3>
+            {activeIndex < STATUS_STEPS.length - 1 && (
+              <button
+                type="button"
+                onClick={handleNextStatus}
+                className="rounded-lg bg-cream px-2.5 py-1 text-[11px] font-semibold text-brand-dark hover:bg-mint"
+              >
+                Simulasi Tahap Berikutnya →
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            {STATUS_STEPS.map((step, index) => {
+              const isCompleted = index <= activeIndex;
+              return (
+                <div key={step.key} className="flex items-start gap-3">
+                  <div
+                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      isCompleted
+                        ? 'bg-brand text-white'
+                        : 'bg-line text-muted'
+                    }`}
+                  >
+                    {isCompleted ? '✓' : index + 1}
+                  </div>
+                  <div>
+                    <p
+                      className={`text-sm font-semibold ${
+                        isCompleted ? 'text-ink' : 'text-muted'
                       }`}
                     >
-                      {isCompleted ? '✓' : index + 1}
-                    </div>
-                    <div>
-                      <p
-                        className={`text-sm font-semibold ${
-                          isCompleted ? 'text-gray-900' : 'text-gray-400'
-                        }`}
-                      >
-                        {step.label}
-                      </p>
-                      <p className="text-xs text-gray-500">{step.desc}</p>
-                    </div>
+                      {step.label}
+                    </p>
+                    <p className="text-xs text-muted">{step.desc}</p>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </div>
+        </Card>
 
-          {/* Kartu Dampak Kamu (Sesuai Desain Figma) */}
-          <div>
-            <h3 className="font-bold text-sm text-gray-900 mb-2.5">Dampak Kamu</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-4 rounded-2xl bg-[#86EFAC]/40 border border-[#86EFAC]">
-                <p className="text-xl font-extrabold text-[#14532D] mt-1">
-                  {order.totalCo2}kg
-                </p>
-                <p className="text-xs text-[#166534] font-medium mt-0.5">
-                  CO₂ Terselamatkan
-                </p>
-              </div>
-              <div className="p-4 rounded-2xl bg-[#86EFAC]/40 border border-[#86EFAC]">
-                <p className="text-xl font-extrabold text-[#14532D] mt-1">
-                  {order.quantity} Porsi
-                </p>
-                <p className="text-xs text-[#166534] font-medium mt-0.5">
-                  Makanan Diselamatkan
-                </p>
-              </div>
-            </div>
+        {/* Rincian Pesanan */}
+        <Card className="space-y-2 text-sm">
+          <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
+            Rincian Pesanan
+          </h3>
+          <div className="flex justify-between py-1">
+            <span className="text-ink">
+              {order.quantity}x {order.bagName}
+            </span>
+            <span className="font-semibold text-ink">
+              {rupiah(order.totalPay)}
+            </span>
           </div>
-
-          {/* Rincian Pesanan */}
-          <div className="p-4 rounded-2xl border border-gray-100 text-sm">
-            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">
-              Rincian Pesanan
-            </h3>
-            <div className="flex justify-between py-1">
-              <span className="text-gray-700">
-                {order.quantity}x {order.bagName}
-              </span>
-              <span className="font-semibold text-gray-900">
-                Rp{order.totalPay.toLocaleString('id-ID')}
+          {order.paymentMethod && (
+            <div className="flex justify-between text-xs text-muted">
+              <span>Metode Pembayaran</span>
+              <span className="font-medium text-ink">
+                {order.paymentMethod}
               </span>
             </div>
+          )}
+          {order.savedMoney > 0 && (
+            <div className="flex justify-between border-t border-line pt-2 text-xs">
+              <span className="text-muted">Total Uang Dihemat</span>
+              <span className="font-semibold text-brand">
+                {rupiah(order.savedMoney)}
+              </span>
+            </div>
+          )}
+        </Card>
+
+        {/* Aksi Terhubung ke Halaman Lain */}
+        <div className="space-y-2.5 pt-1">
+          <Link href="/community" className="block">
+            <Button className="w-full rounded-xl">
+              {currentStatus === 'picked_up'
+                ? 'Bagikan Pengalaman ke Community'
+                : 'Lihat Cerita di Community'}
+            </Button>
+          </Link>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Link href="/explore" className="block">
+              <Button variant="secondary" className="w-full rounded-xl py-2.5">
+                Cari Toko Lain
+              </Button>
+            </Link>
+            <Link href="/" className="block">
+              <Button variant="secondary" className="w-full rounded-xl py-2.5">
+                Ke Beranda
+              </Button>
+            </Link>
           </div>
         </div>
       </div>
-    </div>
+    </main>
+  );
+}
+
+export default function OrderTrackingPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="px-5 py-8 text-sm text-muted">
+          Memuat detail pesanan...
+        </div>
+      }
+    >
+      <OrderTrackingContent />
+    </Suspense>
   );
 }
